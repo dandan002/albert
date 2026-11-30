@@ -157,3 +157,32 @@ def test_runner_cmn_skips_outside_the_decision_window(tmp_path):
     r = pf.Runner(api, tmp_path, clock=lambda: close - pf.CMN_LEAD - timedelta(minutes=5), log=lambda s: None)
     r.cmn_scan()
     assert not r.books["cmn"].orders and not api.calls
+
+
+def test_paper_hits_poll_records_a_non_chart_candidate_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(pf.time, "sleep", lambda s: None)
+    listing = (Path(__file__).parent / "fixtures" / "live_forward" / "hits_listing_trimmed.html").read_text()
+
+    class R:
+        def __init__(self, status, text):
+            self.status_code, self.text, self.content = status, text, text.encode()
+
+    class Http:
+        def __init__(self):
+            self.listing, self.got = listing, []
+
+        def get(self, url):
+            self.got.append(url)
+            if url.endswith(("hitsdailydouble.com/", "hitsdailydouble.com/news")):
+                return R(200, self.listing)
+            return R(404, "not found")
+
+    http = Http()
+    run = pf.Runner(api=object(), root=tmp_path, clock=lambda: datetime(2026, 11, 30, 21, 0, tzinfo=UTC),
+                    log=lambda *_: None, http=http)
+    run.hits_poll()                                                # first run: seeds
+    http.listing = listing + '<a href="/news/charts/eagles-sphere-one-million-tickets-2026-11-30" class="x">\n'
+    run.hits_poll()
+    run.hits_poll()
+    kinds = [r["kind"] for r in run.books["hits"].records]
+    assert kinds == ["seed", "miss"] and sum("eagles-sphere" in u for u in http.got) == 1
