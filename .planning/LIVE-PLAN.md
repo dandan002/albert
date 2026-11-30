@@ -1,5 +1,59 @@
 # Live (cash) maker pilot: plan
 
+**UPDATE, 2026-11-30 ~21:30 UTC: HITS is live too; the fill fix is deployed; Kalshi read-after-write
+lag handled.** User: "Update bots and code and pr and merge. Make sure all of the paper ones run live
+too".
+- **hits (albh) live**, in `albert-live-forward@prod` beside cmn and apr. It is the paper rule:
+  - Trigger: first sight of a HITS preview table.
+  - Pricing: KXALBUMEQUIV strikes priced with the frozen fit.
+  - Orders: IOC taker when the edge is at least 5c after fees; $1.00 per order and $1.25 per event.
+  - The one change from paper: at most 5 contracts per order (the order client's cap; paper allows
+    10).
+  - Cap $5. With it, the guard's at-risk KILL line moved from $60 to $65 (40 + 15 + 5 + 5).
+  - No paper trade yet: the only preview since 11-24 was prose.
+  - KXALBUMEQUIV fee re-checked: quadratic, multiplier 1. The docs' fee-rounding page says direct
+    members are rounded to $0.0001.
+- **The HITS site changed.** By 11-30 the home page no longer linked its /news/charts/ posts. Their
+  slugs appear only in the embedded post JSON; /news linked one.
+  - New `music_charts.hits_json_slugs`: recent dated JSON slugs are candidates. A chart post answers
+    200 at /news/charts/<slug> and any other post 404.
+  - The live bot, the paper bot and the recorder record a 404 once and never refetch it.
+  - Paper was restarted onto this change.
+- **apr on 11-30:** 5 legs, all settled NO (+$0.13). The old code logged them "ioc not filled". At
+  start the new code reconciled all 8 apr fills (+$0.2141, matching the exchange's settlements).
+- **Restart incidents, both from the exchange's 1-3 s read lag:**
+  1. The SIGTERM read 11 just-cancelled cmn bids as resting and ended them unparked.
+  2. The reposts were missing from the list and 404 milliseconds later, so the same pass ended them.
+  - Both times the bids really were cancelled (0 filled; verified per order). They were re-parked by
+    appended `park` corrections and reposted at 21:28.
+- **Fixes for the lag:**
+  - A just-cancelled order is re-read while it reads resting.
+  - An own order younger than `FRESH_S` (120 s) that is missing or 404 is left for a later pass.
+  - Any own order resting on the exchange that the ledger has held non-resting for over `FRESH_S` is
+    cancelled.
+
+**UPDATE, 2026-11-29 ~19:30 UTC: first four days of cmn + apr, and an apr ledger bug.**
+- **apr (alba):** 3 IOC fills, all settled NO: Nov 26 E37.6 NO @0.95, Nov 27 E37.8 @0.98,
+  Nov 29 E37.6 @0.98. Nov 28 had no qualifying leg. Total +$0.0838. Kalshi charged fractional fees
+  ($0.0034 and $0.0014), not the full cent our conservative model assumes.
+- **Bug:** in all three, the order detail read 16 ms after the create still showed the order
+  unfilled, so the bot's ledger logged "ioc not filled". As a result the bot's own P&L and its apr
+  cap left these fills out. Money and safety were unaffected:
+  - the guard books every account fill and showed alba +$0.08;
+  - the market check uses exchange positions.
+- **Fix (in code, needs a restart):**
+  - When the create response reported a fill, the bot re-reads the order 4 times; if the fill still
+    doesn't show, it keeps the order open for the next pass and never ends it.
+  - At start, `reconcile()` re-reads orders the ledger ended unfilled although the response said
+    filled, and appends their fills (append-only).
+  - A dry run on a copy of the prod ledger restored the 3 fills and settled them for +$0.0838. That
+    matches the exchange.
+- **cmn (albc):** 17 bids posted, 0 fills. 3 expired unfilled (KXTRUTHSOCIAL-26NOV28) and 14 are
+  resting ($11.95 of the $15 cap). The cap blocked 17 more candidates on Nov 28 (Hormuz, YouTube
+  views).
+- **Restart:** unattended-upgrades restarted the service on 2026-11-26 06:34 UTC (needrestart after
+  libexpat/krb5). It was clean; nothing was resting.
+
 **UPDATE, 2026-11-25 ~18:50 UTC: two more rules trade real money.** User: "Let's just run the
 approval NO and culture maker live please". They went live after 4 days of paper (apr 11/11 settled
 NO, +$0.53; cmn 1 fill, +$0.16). The paper pass bars were not met; the user chose to go live. The
