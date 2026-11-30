@@ -1101,6 +1101,31 @@ def hits_listing_slugs(raw: str) -> list[str]:
     return sorted(set(re.findall(r"/news/charts/([a-z0-9-]+-20\d\d-\d\d-\d\d)", raw)))
 
 
+HITS_JSON_DAYS = 2      # JSON-only slugs older than this are not candidates (a late first sighting is stale)
+
+
+def hits_json_slugs(raw: str, today: date, days: int = HITS_JSON_DAYS) -> list[str]:
+    """Dated post slugs in a HITS page's embedded post JSON (``"slug":{"_type":"slug","current":...}``),
+    dated within ``days`` of ``today``. By 2026-11-30 the home page no longer linked its chart posts
+    (``hits_listing_slugs`` found none there); they appear only in this JSON, among every other news
+    post. These are candidates: a chart post answers 200 at /news/charts/<slug>, any other post 404."""
+    t = raw.replace('\\"', '"')
+    out = set()
+    for s in re.findall(r'"slug":\{"_type":"slug","current":"([a-z0-9-]+-(20\d\d-\d\d-\d\d))"\}', t):
+        try:
+            d = date.fromisoformat(s[1])
+        except ValueError:
+            continue
+        if today - timedelta(days=days) <= d <= today + timedelta(days=1):
+            out.add(s[0])
+    return sorted(out)
+
+
+def hits_page_slugs(raw: str, today: date) -> set[str]:
+    """Candidate chart-post slugs of one HITS listing page: linked ones plus recent JSON ones."""
+    return set(hits_listing_slugs(raw)) | set(hits_json_slugs(raw, today))
+
+
 def kalshi_quote_rows(payload: dict[str, Any], fetched: datetime) -> list[dict[str, Any]]:
     from albert.venues.kalshi import _field, num, parse_ts
 
@@ -1147,7 +1172,7 @@ def record(out: Path = FORWARD, *, log=print) -> dict[str, int]:
         try:
             r = cli.get(f"{HITS}{path}")
             if r.status_code == 200:
-                slugs |= set(hits_listing_slugs(r.text))
+                slugs |= hits_page_slugs(r.text, now.date())
                 if path == "/charts":
                     m = re.search(r'"chartDate":"(\d{4}-\d\d-\d\d)"', r.text.replace('\\"', '"'))
                     top50_date = m.group(1) if m else None
@@ -1157,11 +1182,18 @@ def record(out: Path = FORWARD, *, log=print) -> dict[str, int]:
     HITS_CACHE.mkdir(parents=True, exist_ok=True)
     for slug in sorted(slugs):
         p = HITS_CACHE / f"{slug}.html.gz"
+        miss = HITS_CACHE / f"{slug}.miss"          # not a chart post (404 under /news/charts/): never refetched
+        if miss.exists():
+            continue
         new = not p.exists()
         if new:
             try:
                 r = cli.get(f"{HITS}/news/charts/{slug}")
             except httpx.HTTPError:
+                continue
+            if r.status_code == 404:
+                miss.write_text(f"{now.isoformat()} 404\n")
+                time.sleep(2)
                 continue
             if r.status_code != 200:
                 continue

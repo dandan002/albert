@@ -836,15 +836,17 @@ def live_forward(
     env: str = typer.Option("prod", "--env", help="prod (real orders; needs --live and KALSHI_LIVE_ENABLED=1) | "
                             "dry (prod data and account reads; orders are only logged)"),
     live: bool = typer.Option(False, "--live", help="Required for prod"),
-    rules: str = typer.Option("cmn,apr", help="Comma list: cmn (culture maker NO), apr (approval NO)"),
+    rules: str = typer.Option("cmn,apr,hits", help="Comma list: cmn (culture maker NO), apr (approval NO), "
+                              "hits (HITS preview -> KXALBUMEQUIV taker)"),
     cmn_cap: float = typer.Option(15.0, help="$ worst case for cmn: resting NO bids + fills not yet settled"),
     apr_cap: float = typer.Option(5.0, help="$ worst case for apr: fills not yet settled"),
+    hits_cap: float = typer.Option(5.0, help="$ worst case for hits: fills not yet settled"),
     minutes: float = typer.Option(525600.0),
     poll_s: float = typer.Option(60.0),
     once: bool = typer.Option(False, "--once", help="dry only: one pass (decisions due now), then exit"),
 ) -> None:
-    """Culture maker NO (albc) and approval NO (alba) with real orders: the albert.paper_forward rules
-    run by albert.live_forward. Stop with `touch data/live/forward/STOP` or SIGTERM (a SIGTERM's
+    """Culture maker NO (albc), approval NO (alba) and HITS preview taker (albh) with real orders: the
+    albert.paper_forward rules run by albert.live_forward. Stop with `touch data/live/forward/STOP` or SIGTERM (a SIGTERM's
     cancelled cmn bids are reposted at the next start)."""
     import asyncio
     import signal
@@ -860,7 +862,7 @@ def live_forward(
         raise typer.BadParameter("--env must be prod or dry")
     if once and env != "dry":
         raise typer.BadParameter("--once is for --env dry")
-    if cmn_cap <= 0 or apr_cap <= 0:
+    if cmn_cap <= 0 or apr_cap <= 0 or hits_cap <= 0:
         raise typer.BadParameter("caps must be positive")
     root = settings().data_dir / "live" / "forward"
     dry = None
@@ -877,11 +879,14 @@ def live_forward(
         if "apr" in want:
             traders["apr"] = KalshiTrader("prod", signer_for("prod"), allow_prod=live, actor="alba",
                                           allow_taker=True, **safety)
+        if "hits" in want:
+            traders["hits"] = KalshiTrader("prod", signer_for("prod"), allow_prod=live, actor="albh",
+                                           allow_taker=True, **safety)
         closers = list(traders.values())
         if not all(t.writable for t in closers):
             raise typer.BadParameter("prod is not enabled for orders (needs KALSHI_LIVE_ENABLED=1 and --live)")
         switches = safety["switches"]
-    bot = ForwardBot(env, traders, Public(), root, limits=ForwardLimits(cmn_cap, apr_cap), rules=want,
+    bot = ForwardBot(env, traders, Public(), root, limits=ForwardLimits(cmn_cap, apr_cap, hits_cap), rules=want,
                      switches=switches, stop_file=root / "STOP",
                      log=lambda m: typer.echo(f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ} {m}"))
 
@@ -891,7 +896,7 @@ def live_forward(
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(sig, task.cancel)
         typer.echo(f"live forward {env}: rules {','.join(want)}, caps cmn ${cmn_cap:.2f} apr ${apr_cap:.2f} "
-                   f"({bot.dir})")
+                   f"hits ${hits_cap:.2f} ({bot.dir})")
         try:
             if once:
                 await bot.prepare()

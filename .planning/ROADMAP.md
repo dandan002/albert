@@ -76,6 +76,11 @@ Each phase ends with a **live smoke run that produces non-empty, sanity-checked 
     book-sized (`data/research/music_charts/review.md`). Pass: 8-10 forward Tuesdays, t ≥ 2,
     Sharpe ex top-5 > 1.
   - Approval 5–15c NO (`apr`): every qualifying leg, 1 contract (no tie-break). Needs about 200 fills.
+- [ ] All three forward rules also trade real money (`albert.live_forward`, systemd
+      `albert-live-forward@prod`; LIVE-PLAN):
+  - `cmn` ($15 cap) and `apr` ($5) since 2026-11-25;
+  - `hits` ($5, ≤ 5 contracts per order) since 2026-11-30.
+  The user chose this before the paper pass bars were met. Paper keeps running as the control.
 - [x] Forward recorders for the promising leads scheduled 2026-11-21: `albert-rec-music.timer`,
       `albert-rec-approval.timer`. Not scheduled (no edge): netflix, culture_recurring, exec_actions,
       recurring_alt.

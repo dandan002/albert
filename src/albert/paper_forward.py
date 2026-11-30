@@ -502,12 +502,12 @@ class Runner:
         from albert.research import music_charts as mc
 
         b, now = self.books["hits"], self.now()
-        seen = {r["slug"] for r in b.records if r["kind"] in ("post", "seed")}
+        seen = {r["slug"] for r in b.records if r["kind"] in ("post", "seed", "miss")}
         slugs: set[str] = set()
         for path in HITS_LISTINGS:
             r = self._http().get(f"{mc.HITS}{path}")
             if r.status_code == 200:
-                slugs |= set(mc.hits_listing_slugs(r.text))
+                slugs |= mc.hits_page_slugs(r.text, now.date())     # links + recent embedded-JSON slugs
             time.sleep(1)
         first_run = not any(r["kind"] in ("post", "seed") for r in b.records)
         for slug in sorted(slugs - seen):
@@ -515,6 +515,10 @@ class Runner:
                 b.log("seed", slug=slug, ts=iso(now))
                 continue
             r = self._http().get(f"{mc.HITS}/news/charts/{slug}")
+            if r.status_code == 404:              # a JSON candidate that is not a chart post: never refetched
+                b.log("miss", slug=slug, ts=iso(now), status=404)
+                time.sleep(1)
+                continue
             if r.status_code != 200:
                 continue
             seen_t = self.now()

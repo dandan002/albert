@@ -135,3 +135,12 @@ def test_unescape_and_soundtrack_titles():
     assert mc.hits_title("SOUNDTRACK", "KPOP DEMON HUNTERS") == "KPOP DEMON HUNTERS"
     assert mc.hits_title("DANDELION", "ELLA LANGLEY") == "DANDELION"
     assert mc.title_score("KPop Demon Hunters", mc.hits_title("SOUNDTRACK", "KPOP DEMON HUNTERS")) == 1.0
+
+
+def test_json_slugs_find_chart_posts_the_home_page_no_longer_links():
+    raw = (FIX / "hits_home_json_trimmed.html").read_text()      # recorded 2026-11-30: no /news/charts/ link
+    assert mc.hits_listing_slugs(raw) == []
+    assert mc.hits_json_slugs(raw, date(2026, 11, 26)) == ["chart-final-grand-opening-2026-11-25",
+                                                         "uk-charts-take-that-2026-11-27"]
+    assert mc.hits_json_slugs(raw, date(2026, 11, 30)) == ["eagles-sphere-one-million-tickets-2026-11-30"]
+    assert mc.hits_page_slugs(raw, date(2026, 11, 25)) == {"chart-final-grand-opening-2026-11-25"}   # 11-27: future
